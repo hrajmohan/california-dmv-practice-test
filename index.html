@@ -307,6 +307,10 @@ footer a{color:var(--stripe)}
   </div>
 
   <div style="margin-top:24px">
+    <button class="btn primary hidden" id="resumebtn" onclick="resumeProgress()"></button>
+  </div>
+
+  <div style="margin-top:24px">
     <p class="eyebrow">Choose a mode</p>
     <button class="btn primary" onclick="startExam()" id="exambtn"></button>
     <button class="btn" onclick="showSections()"><b>&#9656;</b>Drill one section</button>
@@ -1289,6 +1293,49 @@ function loadJSON(key,fallback){
 }
 function saveJSON(key,val){ try{ localStorage.setItem(key,JSON.stringify(val)); }catch(e){} }
 
+function getProgress(){ return loadJSON("dmv_inprogress",null); }
+function saveProgress(){
+  if(!queue.length) return;
+  saveJSON("dmv_inprogress",{
+    ids:queue.map(q=>q.id),
+    idx:idx,
+    answers:answers.map(a=> a ? {qid:a.q.id,picked:a.picked,ok:a.ok} : null),
+    qState:qState,
+    mode:mode,
+    passMark:passMark,
+    track:track,
+    savedAt:Date.now()
+  });
+  refreshResumeButton();
+}
+function clearProgress(){ localStorage.removeItem("dmv_inprogress"); refreshResumeButton(); }
+function refreshResumeButton(){
+  const btn=document.getElementById("resumebtn");
+  if(!btn) return;
+  const p=getProgress();
+  if(p && p.ids && p.ids.length){
+    const done=p.answers.filter(a=>a).length;
+    btn.classList.remove("hidden");
+    btn.innerHTML="<b>&#9656;</b>Continue: "+p.mode+" &mdash; "+done+" / "+p.ids.length+" answered";
+  } else {
+    btn.classList.add("hidden");
+  }
+}
+function resumeProgress(){
+  const p=getProgress();
+  if(!p || !p.ids || !p.ids.length) return;
+  const byId={};
+  BANK.forEach(q=>{ byId[q.id]=q; });
+  queue=p.ids.map(id=>byId[id]);
+  idx=Math.min(p.idx,queue.length-1);
+  answers=p.answers.map(a=> a ? {q:byId[a.qid],picked:a.picked,ok:a.ok} : null);
+  qState=p.qState;
+  mode=p.mode;
+  passMark=p.passMark;
+  if(p.track) track=p.track;
+  go("quiz"); render();
+}
+
 function getMissed(){ return loadJSON("dmv_missed",[]); }
 function setMissed(ids){ saveJSON("dmv_missed",ids); refreshMissedButton(); }
 function getHistory(){ return loadJSON("dmv_history",[]); }
@@ -1360,6 +1407,17 @@ function showHistory(){
 
   const list=document.getElementById("histlist");
   list.innerHTML="";
+  const prog=getProgress();
+  if(prog && prog.ids && prog.ids.length){
+    const done=prog.answers.filter(a=>a).length;
+    const d=new Date(prog.savedAt);
+    const row=document.createElement("div");
+    row.className="histrow";
+    row.innerHTML='<div><div class="hm">In progress: '+prog.mode+'</div>'+
+      '<div class="hd">'+done+' / '+prog.ids.length+' answered &middot; saved '+d.toLocaleDateString()+' '+d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+'</div></div>'+
+      '<button class="btn primary" style="margin:0" onclick="resumeProgress()">Continue</button>';
+    list.appendChild(row);
+  }
   if(!h.length){
     const p=document.createElement("p");
     p.className="lede";
@@ -1568,6 +1626,7 @@ function setTrack(t){
 function go(id){
   ["start","sections","quiz","results","history","missedpicker","factsections","facts","hbchapters","hbreader","qasections","qa","qaresults"].forEach(s=>document.getElementById(s).classList.add("hidden"));
   document.getElementById(id).classList.remove("hidden");
+  if(id==="start") refreshResumeButton();
   stopSpeak();
   window.scrollTo(0,0);
 }
@@ -1896,6 +1955,7 @@ function render(){
   document.getElementById("qtext").innerHTML=q[1];
   document.getElementById("qfeed").innerHTML="";
   document.getElementById("roadfill").style.width=(idx/queue.length*100)+"%";
+  saveProgress();
 
   const answeredSoFar=answers.filter(a=>a);
   const rightSoFar=answeredSoFar.filter(a=>a.ok).length;
@@ -1950,6 +2010,7 @@ function choose(i,btn){
   const missed=new Set(getMissed());
   if(ok) missed.delete(q.id); else missed.add(q.id);
   setMissed([...missed]);
+  saveProgress();
 
   playSound(ok);
 
@@ -1995,6 +2056,7 @@ function finish(){
     : "The real exam needs "+TRACKS[track].pass+" of "+TRACKS[track].n+" correct. Work the misses below, then take it again.";
 
   addHistory({date:Date.now(),mode:mode,right:right,total:total,passed:passed});
+  clearProgress();
 
   const missed=answered.filter(a=>!a.ok);
   document.getElementById("retrybtn").classList.toggle("hidden",missed.length===0);
@@ -2021,6 +2083,7 @@ function finish(){
 setTrack("adult");
 refreshMissedButton();
 refreshQAFlagButton();
+refreshResumeButton();
 </script>
 </body>
 </html>
